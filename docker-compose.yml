@@ -1,0 +1,90 @@
+services:
+
+  # ──────────────────────────────────────────
+  #  MongoDB  (Replica Set rs0)
+  # ──────────────────────────────────────────
+  mongodb:
+    image: mongo:latest
+    container_name: mongodb_container
+    restart: always
+    ports:
+      - "46100:27017"
+    env_file:
+      - .env
+    entrypoint: ["/scripts/mongo-entrypoint.sh"]
+    command: [
+      "--replSet",   "rs0",
+      "--bind_ip_all",
+      "--port",      "27017",
+      "--keyFile",   "/data/mongodb.key",
+      "--auth"
+    ]
+    volumes:
+      - mongo_data:/data/db
+      - ./scripts/init-rs.sh:/docker-entrypoint-initdb.d/init-rs.sh:ro
+      - ./scripts/mongo-entrypoint.sh:/scripts/mongo-entrypoint.sh:ro
+      # El keyfile del host se monta solo como fuente de datos;
+      # el entrypoint lo copia con permisos correctos a /data/mongodb.key
+      - ./security/mongodb.key:/etc/mongodb.key:ro
+    networks:
+      - cdc_network
+    healthcheck:
+      test: echo 'db.runCommand("ping").ok' | mongosh localhost:27017/test --quiet
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+
+  # ──────────────────────────────────────────
+  #  PostgreSQL  (Data Warehouse)
+  # ──────────────────────────────────────────
+  postgres:
+    image: postgres:15
+    container_name: postgres_dw
+    restart: always
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: testing
+      POSTGRES_DB: datawarehouse
+    ports:
+      - "46101:5432"
+    networks:
+      - cdc_network
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+
+  # ──────────────────────────────────────────
+  #  Simulador de carga  (Rust)
+  # ──────────────────────────────────────────
+  simulador:
+    build:
+      context: ./simulador
+      dockerfile: Dockerfile
+      network: host
+    container_name: simulador_carga
+    restart: "no"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    environment:
+      MONGO_URI: "mongodb://admin:testing@mongodb:27017/?authSource=admin&directConnection=true"
+    volumes:
+      - ./simulador/data/usuarios_sinteticos.csv:/app/usuarios_sinteticos.csv:ro
+    networks:
+      - cdc_network
+    tty: true
+    stdin_open: true
+
+# ──────────────────────────────────────────
+#  Red y volúmenes
+# ──────────────────────────────────────────
+networks:
+  cdc_network:
+    driver: bridge
+
+volumes:
+  mongo_data:
+  pg_data:

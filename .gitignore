@@ -1,0 +1,11 @@
+# Rust build artifacts
+simulador/target/
+
+# CSV de datos (puede ser muy grande)
+simulador/data/
+
+# Variables de entorno locales
+.env
+
+# Clave de MongoDB (nunca al repositorio)
+security/mongodb.key
